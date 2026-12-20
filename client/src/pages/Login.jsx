@@ -1,18 +1,19 @@
-import { useState, useEffect } from 'react';
-import { getApplications } from '../services/applicationApi';
-import { addApplication } from '../services/applicationApi';
+import { useState } from 'react';
 
-const LoginPage = () => {
-  const [formData, setFormData] = useState({ email: '', password: '' });
+const LoginPage = ({ onAuthSuccess, onSwitch }) => {
+  const [formData, setFormData] = useState({
+    email: '',
+    password: '',
+  });
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showSignup, setShowSignup] = useState(false);
 
   const handleInputChange = (e) => {
-    setFormData(prev => ({
-      ...prev,
+    setFormData({
+      ...formData,
       [e.target.name]: e.target.value,
-    }));
+    });
   };
 
   const handleSubmit = async (e) => {
@@ -21,22 +22,32 @@ const LoginPage = () => {
     setError('');
 
     try {
-      const response = await fetch('http://localhost:5000/api/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
+      const response = await fetch(
+        'http://localhost:5000/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(formData),
+        }
+      );
 
       const data = await response.json();
-      if (response.ok) {
-        localStorage.setItem('jobinstant-token', data.token);
-        localStorage.setItem('jobinstant-user', JSON.stringify(data.user));
-        window.location.href = '/dashboard';
-      } else {
+
+      if (!response.ok) {
         setError(data.message || 'Login failed');
+        return;
       }
+
+      localStorage.setItem('jobinstant-token', data.token);
+      localStorage.setItem(
+        'jobinstant-user',
+        JSON.stringify(data.user)
+      );
+
+      onAuthSuccess(data.user);
+
     } catch (err) {
       console.error('Login error:', err);
       setError('Unable to connect to server');
@@ -46,90 +57,60 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="auth-container">
-      <h2>Login</h2>
-      {error && <p className="error-message">{error}</p>}
-      
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label>Email</label>
-          <input
-            type="email"
-            name="email"
-            value={formData.email}
-            onChange={handleInputChange}
-            placeholder="Enter your email"
-            required
-          />
-        </div>
-        
-        <div className="form-group">
-          <label>Password</label>
-          <input
-            type="password"
-            name="password"
-            value={formData.password}
-            onChange={handleInputChange}
-            placeholder="Enter your password"
-            required
-          />
-        </div>
-        
-        <button type="submit" className="primary-btn" disabled={loading}>
-          {loading ? 'Logging in...' : 'Login'}
-        </button>
-      </form>
-      
-      <p className="text-btn" onClick={() => setShowSignup(true)}>
-        Don't have an account? Sign up
-      </p>
-      
-      {showSignup && (
-        <div className="auth-container">
-          <h2>Sign Up</h2>
-          <form onSubmit={handleSignup} className="auth-form">
-            <div className="form-group">
-              <label>Name</label>
-              <input
-                type="text"
-                name="name"
-                onChange={handleInputChange}
-                placeholder="Enter your name"
-                required
-              />
-            </div>
-            
-            <div className="form-group">
-              <label>Email</label>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                placeholder="Enter your email"
-                required
-              />
-            </div>
-            
-            <div className="form-group">
-              <label>Password</label>
-              <input
-                type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleInputChange}
-                placeholder="Enter your password"
-                required
-              />
-            </div>
-            
-            <button type="submit" className="primary-btn" disabled={loading}>
-              {loading ? 'Creating account...' : 'Sign Up'}
-            </button>
-          </form>
-        </div>
-      )}
-    </div>
+    <main className="auth-page">
+      <div className="auth-container">
+
+        <div className="auth-logo">Job<span>Instant</span></div>
+
+        <p className="auth-subtitle">
+          Welcome back! Login to continue your journey.
+        </p>
+
+        <h2>Welcome Back 👋</h2>
+
+        {error && <p className="error-message">{error}</p>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label>Email Address</label>
+            <input
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleInputChange}
+              placeholder="Enter your email"
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Password</label>
+            <input
+              type="password"
+              name="password"
+              value={formData.password}
+              onChange={handleInputChange}
+              placeholder="Enter your password"
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="primary-btn"
+            disabled={loading}
+          >
+            {loading ? 'Logging in...' : 'Login to Account →'}
+          </button>
+        </form>
+
+        <p className="auth-switch">
+          Don't have an account?{' '}
+          <span onClick={onSwitch}>Create Account</span>
+        </p>
+
+      </div>
+    </main>
   );
 };
 

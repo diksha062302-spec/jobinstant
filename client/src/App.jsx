@@ -1,10 +1,13 @@
+
 import { useEffect, useState } from 'react';
+
 import {
   getApplications,
   addApplication,
   updateApplication,
   deleteApplication,
 } from './services/applicationApi';
+
 import LoginPage from './pages/Login.jsx';
 import SignupPage from './pages/Signup.jsx';
 import './App.css';
@@ -28,27 +31,59 @@ const initialForm = {
   notes: '',
 };
 
+function getStoredUser() {
+  try {
+    const token = localStorage.getItem('jobinstant-token');
+    const storedUser = localStorage.getItem('jobinstant-user');
+
+    if (!token || !storedUser) return null;
+
+    return JSON.parse(storedUser);
+  } catch {
+    return null;
+  }
+}
+
 function App() {
+  // Authentication
+  const [user, setUser] = useState(() => getStoredUser());
+
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    () => Boolean(getStoredUser())
+  );
+
+  const [authPage, setAuthPage] = useState('login');
+
+  // Applications
   const [applications, setApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => Boolean(getStoredUser())
+  );
   const [error, setError] = useState('');
 
+  // Navigation
   const [currentPage, setCurrentPage] = useState('Dashboard');
+
+  // Search
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
+  // Modal
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState(initialForm);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Settings
   const [profileName, setProfileName] = useState(
-    () => localStorage.getItem('jobinstant-name') || 'My Profile'
+    () => localStorage.getItem('jobinstant-name') ||
+      getStoredUser()?.name || 'My Profile'
   );
 
   const [email, setEmail] = useState(
-    () => localStorage.getItem('jobinstant-email') || ''
+    () => localStorage.getItem('jobinstant-email') ||
+      getStoredUser()?.email || ''
   );
 
   const [notifications, setNotifications] = useState(
@@ -61,36 +96,46 @@ function App() {
 
   const [settingsMessage, setSettingsMessage] = useState('');
 
-  const [user, setUser] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  // Auth state initialization
+  // Load applications
   useEffect(() => {
-    const checkAuth = () => {
-      const token = localStorage.getItem('jobinstant-token');
-      const userData = localStorage.getItem('jobinstant-user');
-      
-      if (token && userData) {
-        setIsAuthenticated(true);
-        setUser(JSON.parse(userData));
-      } else {
-        setIsAuthenticated(false);
-        setUser(null);
+    if (!isAuthenticated) return;
+
+    let active = true;
+
+    async function loadApplications() {
+      try {
+        const data = await getApplications();
+
+        if (!active) return;
+
+        const list = Array.isArray(data)
+          ? data
+          : data?.applications || [];
+
+        setApplications(list);
+        setError('');
+      } catch (err) {
+        if (!active) return;
+
+        console.error('Fetch error:', err);
+
+        setError(
+          err.response?.data?.message ||
+          'Unable to load applications. Check backend connection.'
+        );
+      } finally {
+        if (active) setLoading(false);
       }
+    }
+
+    loadApplications();
+
+    return () => {
+      active = false;
     };
+  }, [isAuthenticated]);
 
-    checkAuth();
-  }, []);
-
-  const logout = () => {
-    localStorage.removeItem('jobinstant-token');
-    localStorage.removeItem('jobinstant-user');
-    setIsAuthenticated(false);
-    setUser(null);
-    setCurrentPage('Dashboard');
-  };
-
-  // Fetch applications from backend
+  // Fetch applications manually
   async function fetchApplications() {
     try {
       setLoading(true);
@@ -98,52 +143,67 @@ function App() {
 
       const data = await getApplications();
 
-      setApplications(
-        Array.isArray(data) ? data : data.applications || []
-      );
+      const list = Array.isArray(data)
+        ? data
+        : data?.applications || [];
+
+      setApplications(list);
+
+      return list;
     } catch (err) {
       console.error('Fetch error:', err);
-      setError('Unable to load applications. Check backend connection.');
+
+      setError(
+        err.response?.data?.message ||
+        'Unable to load applications.'
+      );
+
+      return [];
     } finally {
       setLoading(false);
     }
   }
 
-  // Initial data loading
-  useEffect(() => {
-    let active = true;
+  // Authentication success
+  function handleAuthSuccess(userData) {
+    localStorage.setItem(
+      'jobinstant-user',
+      JSON.stringify(userData)
+    );
 
-    async function loadInitialApplications() {
-      try {
-        const data = await fetchApplications();
+    setLoading(true);
+    setUser(userData);
+    setIsAuthenticated(true);
+    setCurrentPage('Dashboard');
 
-        if (active) {
-          setApplications(
-            Array.isArray(data) ? data : data.applications || []
-          );
-          setError('');
-        }
-      } catch (err) {
-        console.error('Initial fetch error:', err);
+    setProfileName(
+      localStorage.getItem('jobinstant-name') ||
+      userData.name ||
+      'My Profile'
+    );
 
-        if (active) {
-          setError(
-            'Unable to load applications. Check backend connection.'
-          );
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
+    setEmail(
+      localStorage.getItem('jobinstant-email') ||
+      userData.email ||
+      ''
+    );
+  }
 
-    loadInitialApplications();
+  // Logout
+  function logout() {
+    localStorage.removeItem('jobinstant-token');
+    localStorage.removeItem('jobinstant-user');
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    setIsAuthenticated(false);
+    setUser(null);
+    setApplications([]);
+    setLoading(false);
+    setCurrentPage('Dashboard');
+    setAuthPage('login');
+    setSearch('');
+    setStatusFilter('All');
+    setShowModal(false);
+  }
 
   // Statistics
   const total = applications.length;
@@ -178,9 +238,7 @@ function App() {
       job.company,
       job.role,
       job.location,
-    ]
-      .join(' ')
-      .toLowerCase();
+    ].join(' ').toLowerCase();
 
     const matchesSearch = searchText.includes(
       search.toLowerCase()
@@ -196,32 +254,36 @@ function App() {
   const recentApplications = [...applications]
     .sort(
       (a, b) =>
-        new Date(b.appliedDate || 0) -
-        new Date(a.appliedDate || 0)
+        new Date(b.appliedDate || b.dateApplied || 0) -
+        new Date(a.appliedDate || a.dateApplied || 0)
     )
     .slice(0, 5);
 
-  // Open add modal
+  // Add modal
   function openAddModal() {
     setEditingId(null);
+
     setFormData({
       ...initialForm,
       appliedDate: new Date().toISOString().slice(0, 10),
     });
+
     setFormError('');
     setShowModal(true);
   }
 
-  // Open edit modal
+  // Edit modal
   function openEditModal(job) {
     setEditingId(job._id);
+
+    const date = job.appliedDate || job.dateApplied;
 
     setFormData({
       company: job.company || '',
       role: job.role || '',
       location: job.location || '',
-      appliedDate: job.appliedDate
-        ? new Date(job.appliedDate).toISOString().slice(0, 10)
+      appliedDate: date
+        ? new Date(date).toISOString().slice(0, 10)
         : '',
       jobLink: job.jobLink || '',
       status: job.status || 'Applied',
@@ -232,7 +294,7 @@ function App() {
     setShowModal(true);
   }
 
-  // Handle form input
+  // Form input
   function handleInputChange(event) {
     const { name, value } = event.target;
 
@@ -242,7 +304,7 @@ function App() {
     }));
   }
 
-  // Add or update application
+  // Save application
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -268,8 +330,10 @@ function App() {
       await fetchApplications();
     } catch (err) {
       console.error('Save error:', err);
+
       setFormError(
-        err.response?.data?.message || 'Unable to save application.'
+        err.response?.data?.message ||
+        'Unable to save application.'
       );
     } finally {
       setSaving(false);
@@ -296,7 +360,7 @@ function App() {
     }
   }
 
-  // Update status
+  // Change status
   async function handleStatusChange(id, status) {
     const job = applications.find(item => item._id === id);
 
@@ -310,9 +374,7 @@ function App() {
 
       setApplications(previous =>
         previous.map(item =>
-          item._id === id
-            ? { ...item, status }
-            : item
+          item._id === id ? { ...item, status } : item
         )
       );
     } catch (err) {
@@ -327,9 +389,7 @@ function App() {
 
     const parsedDate = new Date(date);
 
-    if (Number.isNaN(parsedDate.getTime())) {
-      return '—';
-    }
+    if (Number.isNaN(parsedDate.getTime())) return '—';
 
     return parsedDate.toLocaleDateString('en-IN', {
       day: '2-digit',
@@ -354,19 +414,16 @@ function App() {
     );
 
     setSettingsMessage('Settings saved successfully!');
-
-    window.setTimeout(() => {
-      setSettingsMessage('');
-    }, 3000);
   }
 
-  // Applications table
+  // Table
   function renderTable(jobs) {
     if (jobs.length === 0) {
       return (
         <div className="empty-state">
           <h3>No applications found</h3>
           <p>Add a new application to get started.</p>
+
           <button className="primary-btn" onClick={openAddModal}>
             + Add Application
           </button>
@@ -391,23 +448,17 @@ function App() {
           <tbody>
             {jobs.map(job => (
               <tr key={job._id}>
-                <td>
-                  <strong>{job.company}</strong>
-                </td>
-
+                <td><strong>{job.company}</strong></td>
                 <td>{job.role}</td>
                 <td>{job.location || '—'}</td>
-                <td>{formatDate(job.appliedDate)}</td>
+                <td>{formatDate(job.appliedDate || job.dateApplied)}</td>
 
                 <td>
                   <select
                     className="status-select"
                     value={job.status || 'Applied'}
                     onChange={event =>
-                      handleStatusChange(
-                        job._id,
-                        event.target.value
-                      )
+                      handleStatusChange(job._id, event.target.value)
                     }
                   >
                     {STATUSES.map(status => (
@@ -443,7 +494,7 @@ function App() {
     );
   }
 
-  // Dashboard page
+  // Dashboard
   function renderDashboard() {
     return (
       <>
@@ -506,7 +557,7 @@ function App() {
     );
   }
 
-  // Applications page
+  // Applications
   function renderApplications() {
     return (
       <>
@@ -524,7 +575,6 @@ function App() {
         <div className="application-toolbar">
           <input
             className="search-input"
-            type="text"
             placeholder="Search company, role or location..."
             value={search}
             onChange={event => setSearch(event.target.value)}
@@ -558,7 +608,7 @@ function App() {
     );
   }
 
-  // Analytics page
+  // Analytics
   function renderAnalytics() {
     const analytics = [
       { name: 'Applied', value: applied },
@@ -576,8 +626,8 @@ function App() {
 
     const responseRate = total
       ? Math.round(
-        ((interviews + offers + accepted) / total) * 100
-      )
+          ((interviews + offers + accepted) / total) * 100
+        )
       : 0;
 
     return (
@@ -588,10 +638,7 @@ function App() {
             <p>Understand your job application progress.</p>
           </div>
 
-          <button
-            className="secondary-btn"
-            onClick={fetchApplications}
-          >
+          <button className="secondary-btn" onClick={fetchApplications}>
             ↻ Refresh
           </button>
         </div>
@@ -620,9 +667,7 @@ function App() {
 
         <div className="analytics-card">
           <h2>Application Status Overview</h2>
-          <p className="analytics-subtitle">
-            Distribution of applications by status.
-          </p>
+          <p>Distribution of applications by status.</p>
 
           {analytics.map(item => (
             <div className="analytics-row" key={item.name}>
@@ -667,7 +712,7 @@ function App() {
     );
   }
 
-  // Settings page
+  // Settings
   function renderSettings() {
     return (
       <>
@@ -680,26 +725,21 @@ function App() {
 
         <div className="settings-card">
           <h2>Profile Information</h2>
-          <p>Update your profile details.</p>
 
           <label>Display Name</label>
-
           <input
-            type="text"
             value={profileName}
             onChange={event => setProfileName(event.target.value)}
             placeholder="Enter your name"
           />
 
           <label>Email Address</label>
-
           <input
             type="email"
             value={email}
             onChange={event => setEmail(event.target.value)}
             placeholder="Enter your email"
           />
-
         </div>
 
         <div className="settings-card">
@@ -718,7 +758,6 @@ function App() {
                 setNotifications(event.target.checked)
               }
             />
-
           </div>
 
           <div className="setting-option">
@@ -738,10 +777,7 @@ function App() {
         </div>
 
         <div className="settings-actions">
-          <button
-            className="primary-btn"
-            onClick={handleSaveSettings}
-          >
+          <button className="primary-btn" onClick={handleSaveSettings}>
             Save Settings
           </button>
 
@@ -753,9 +789,20 @@ function App() {
     );
   }
 
-  // Protected route logic
-  const requireAuth = (children) => isAuthenticated ? children : <LoginPage />;
-  const requireNoAuth = (children) => !isAuthenticated ? children : null;
+  // Auth pages
+  if (!isAuthenticated) {
+    return authPage === 'login' ? (
+      <LoginPage
+        onAuthSuccess={handleAuthSuccess}
+        onSwitch={() => setAuthPage('signup')}
+      />
+    ) : (
+      <SignupPage
+        onAuthSuccess={handleAuthSuccess}
+        onSwitch={() => setAuthPage('login')}
+      />
+    );
+  }
 
   return (
     <div className="app-layout">
@@ -768,63 +815,39 @@ function App() {
         <p className="sidebar-label">MENU</p>
 
         <nav className="navigation">
-          {requireNoAuth(
-            <>
-              {[
-                { name: 'Dashboard', icon: '▦' },
-                { name: 'Applications', icon: '▤' },
-                { name: 'Analytics', icon: '◫' },
-                { name: 'Settings', icon: '⚙' },
-              ].map(item => (
-                <button
-                  key={item.name}
-                  className={`nav-link ${
-                    currentPage === item.name ? 'active' : ''
-                  }`}
-                  onClick={() => setCurrentPage(item.name)}
-                >
-                  <span>{item.icon}</span>
-                  {item.name}
-                </button>
-              ))}
-            </>
-          )}
-          
-          {requireAuth(
-            <>
-              <div className="sidebar-bottom">
-                <div className="profile-avatar">
-                  {profileName.trim().charAt(0).toUpperCase() || 'U'}
-                </div>
-
-                <div>
-                  <strong>{profileName || 'My Profile'}</strong>
-                  <p>Job Seeker</p>
-                </div>
-                
-                <button 
-                  className="primary-btn" 
-                  onClick={logout}
-                  style={{ 
-                    marginTop: '15px',
-                    width: '100%', 
-                    background: 'linear-gradient(110deg, var(--purple), var(--pink))',
-                    color: 'white',
-                    border: 'none',
-                    padding: '10px',
-                    borderRadius: '12px',
-                    fontSize: '12px',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    transition: 'all 0.3s ease'
-                  }}
-                >
-                  Logout
-                </button>
-              </div>
-            </>
-          )}
+          {[
+            { name: 'Dashboard', icon: '▦' },
+            { name: 'Applications', icon: '▤' },
+            { name: 'Analytics', icon: '◫' },
+            { name: 'Settings', icon: '⚙' },
+          ].map(item => (
+            <button
+              key={item.name}
+              className={`nav-link ${
+                currentPage === item.name ? 'active' : ''
+              }`}
+              onClick={() => setCurrentPage(item.name)}
+            >
+              <span>{item.icon}</span>
+              {item.name}
+            </button>
+          ))}
         </nav>
+
+        <div className="sidebar-bottom">
+          <div className="profile-avatar">
+            {profileName.trim().charAt(0).toUpperCase() || 'U'}
+          </div>
+
+          <div>
+            <strong>{profileName || user?.name || 'My Profile'}</strong>
+            <p>Job Seeker</p>
+          </div>
+
+          <button className="logout-btn" onClick={logout}>
+            Logout
+          </button>
+        </div>
       </aside>
 
       <main className="main-content">
@@ -851,7 +874,6 @@ function App() {
         </section>
       </main>
 
-      {/* Add / Edit Modal */}
       {showModal && (
         <div
           className="modal-overlay"
@@ -889,7 +911,6 @@ function App() {
                     placeholder="Company name"
                     required
                   />
-
                 </div>
 
                 <div className="form-group">
@@ -901,7 +922,6 @@ function App() {
                     placeholder="Job role"
                     required
                   />
-
                 </div>
 
                 <div className="form-group">
@@ -912,7 +932,6 @@ function App() {
                     onChange={handleInputChange}
                     placeholder="Location"
                   />
-
                 </div>
 
                 <div className="form-group">
@@ -923,7 +942,6 @@ function App() {
                     value={formData.appliedDate}
                     onChange={handleInputChange}
                   />
-
                 </div>
 
                 <div className="form-group">
@@ -951,7 +969,6 @@ function App() {
                     placeholder="https://..."
                   />
                 </div>
-
               </div>
 
               <div className="form-group">
